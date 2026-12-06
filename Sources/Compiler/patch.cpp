@@ -1277,8 +1277,11 @@ void Pd4Web::updateTemplate(std::shared_ptr<Patch> &p) {
         }
     } else {
         const fs::path indexPath = p->OutputFolder / "WebPatch" / "index.html";
+        const bool indexAlreadyExists = fs::exists(indexPath);
         fs::copy(p->Pd4WebFiles / "index.html", indexPath, fs::copy_options::skip_existing);
-        setHtmlTitle(indexPath, p->ProjectName);
+        if (!indexAlreadyExists) {
+            setHtmlTitle(indexPath, p->ProjectName);
+        }
     }
 }
 

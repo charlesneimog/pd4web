@@ -74,17 +74,17 @@ void Pd4Web::copySources(std::shared_ptr<Patch> &p) {
                  fs::copy_options::skip_symlinks);
 
     fs::copy(p->Pd4WebFiles / "pd4web.cpp", p->OutputFolder / "Pd4Web" / "pd4web.cpp",
-             fs::copy_options::overwrite_existing);
+             fs::copy_options::skip_existing);
     fs::copy(p->Pd4WebFiles / "pd4web.hpp", p->OutputFolder / "Pd4Web" / "pd4web.hpp",
-             fs::copy_options::overwrite_existing);
+             fs::copy_options::skip_existing);
     for (const char *source :
          {"RenderCommand.hpp", "RenderCommand.cpp", "RenderTransactionQueue.hpp",
           "ThorVGRenderer.hpp", "ThorVGRenderer.cpp"}) {
         fs::copy(p->Pd4WebFiles / source, p->OutputFolder / "Pd4Web" / source,
-                 fs::copy_options::overwrite_existing);
+                 fs::copy_options::skip_existing);
     }
     fs::copy(p->Pd4WebFiles / "Libraries" / "thorvg.cmake",
-             p->OutputFolder / "Pd4Web" / "thorvg.cmake", fs::copy_options::overwrite_existing);
+             p->OutputFolder / "Pd4Web" / "thorvg.cmake", fs::copy_options::skip_existing);
 
     // Pd Lua
     if (p->PdLua) {
@@ -97,26 +97,29 @@ void Pd4Web::copySources(std::shared_ptr<Patch> &p) {
 
         fs::copy(p->Pd4WebFiles / "pd4weblua.c",
                  p->OutputFolder / "Pd4Web" / "Externals" / "pdlua" / "pdlua.c",
-                 fs::copy_options::overwrite_existing);
+                 fs::copy_options::skip_existing);
         fs::copy(p->Pd4WebFiles / "pd4weblua.h",
                  p->OutputFolder / "Pd4Web" / "Externals" / "pdlua" / "pdlua.h",
-                 fs::copy_options::overwrite_existing);
+                 fs::copy_options::skip_existing);
         fs::copy(p->Pd4WebFiles / "pd4weblua_gfx.c",
                  p->OutputFolder / "Pd4Web" / "Externals" / "pdlua" / "pdlua_gfx.h",
-                 fs::copy_options::overwrite_existing);
+                 fs::copy_options::skip_existing);
 
         fs::copy(p->Pd4WebFiles / "InterRegular.ttf",
                  p->OutputFolder / "Pd4Web" / "Externals" / "pdlua" / "InterRegular.ttf",
                  fs::copy_options::skip_existing);
     }
 
-    writeFile((p->OutputFolder / "index.html").string(),
-              "<!doctype html><meta http-equiv=\"refresh\" content=\"0;url=WebPatch\">");
+    const fs::path rootIndex = p->OutputFolder / "index.html";
+    if (!fs::exists(rootIndex)) {
+        writeFile(rootIndex.string(),
+                  "<!doctype html><meta http-equiv=\"refresh\" content=\"0;url=WebPatch\">");
+    }
 
     // Lua Gui Objects
     if (p->LuaGuiObjects) {
         fs::copy(p->Pd4WebFiles / "Gui", p->OutputFolder / "Pd4Web" / "Gui",
-                 fs::copy_options::recursive | fs::copy_options::overwrite_existing);
+                 fs::copy_options::recursive | fs::copy_options::skip_existing);
     }
 
     // JavaScript
@@ -526,7 +529,7 @@ void Pd4Web::copyLuaRequirements(std::shared_ptr<Patch> &p) {
                   Pd4WebLogLevel::PD4WEB_ERROR);
             return false;
         }
-        fs::copy_file(source, destination, fs::copy_options::overwrite_existing, ec);
+        fs::copy_file(source, destination, fs::copy_options::skip_existing, ec);
         if (ec) {
             print("Failed to copy Lua file '" + source.string() + "': " + ec.message(),
                   Pd4WebLogLevel::PD4WEB_ERROR);
@@ -550,7 +553,7 @@ void Pd4Web::copyLuaRequirements(std::shared_ptr<Patch> &p) {
             return false;
         }
         fs::copy(source, destination,
-                 fs::copy_options::recursive | fs::copy_options::overwrite_existing |
+                 fs::copy_options::recursive | fs::copy_options::skip_existing |
                      fs::copy_options::skip_symlinks,
                  ec);
         if (ec) {

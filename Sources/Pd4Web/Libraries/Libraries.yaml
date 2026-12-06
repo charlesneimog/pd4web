@@ -14,7 +14,7 @@ Libraries:
       Source: GITHUB
       Developer: charlesneimog
       Repository: pd-xlab
-      Version: 0a90ba15fb2af52e954d3dd1a46fb759cd53e3b6
+      Version: cb9dba067a3622319f91fb50d3c53eace1731e66
       RunConfigure: true
 
     # ─────────────── pd-saf ───────────────
@@ -23,7 +23,6 @@ Libraries:
       Developer: EL-LOCUS-SOLUS
       Repository: pd-saf
       Version: 0fc3c8b7395159dc740fc5b1a0e81867ba3743b1
-
     # ─────────────── audience ───────────────
     - Name: audience
       Source: GITHUB
