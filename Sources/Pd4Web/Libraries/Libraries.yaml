@@ -122,15 +122,12 @@ Libraries:
       Source: GITHUB
       Developer: porres
       Repository: pd-else
-      Version: 2f2004c8b27dffb8f660bb8b1f457bd7b9b8d6e9
+      Version: 9f370b5e8f32ada054f8c4d0fdf4e0e574dd131b
       Unsupported:
           # Need implementation
           - sfz~
-          # - sfont~
           - play.file~
           - sfload
-
-          # Osc is not support on browsers
 
           # Pd GUI Related
           - oscope~
@@ -162,7 +159,3 @@ Libraries:
           - pdlink~
           - keymap
           - properties
-
-          # need extra objects
-          - pvoc.freeze~
-          # - freeze~
