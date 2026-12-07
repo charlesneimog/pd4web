@@ -122,7 +122,7 @@ Libraries:
       Source: GITHUB
       Developer: porres
       Repository: pd-else
-      Version: 905d78ebb85381ebd5cc4b07d108f44c8842a252
+      Version: 2f2004c8b27dffb8f660bb8b1f457bd7b9b8d6e9
       Unsupported:
           # Need implementation
           - sfz~
