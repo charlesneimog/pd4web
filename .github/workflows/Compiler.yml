@@ -40,7 +40,8 @@ jobs:
             fail-fast: false
             matrix:
                 include:
-                    - os: ubuntu-latest
+                    # The Pd external uses pd_queue_mess, which requires Pure Data 0.56 or newer.
+                    - os: ubuntu-26.04
                       artifact: linux-x86_64
                     - os: macos-26-intel
                       artifact: macos-x86_64
@@ -147,10 +148,23 @@ jobs:
                   if (-not $exe) { throw "sccache.exe not found after install" }
                   Add-Content -Path $env:GITHUB_PATH -Value $exe.DirectoryName
 
-            - name: Install Pure Data
+            - name: Set up Pure Data SDK
               if: runner.os == 'Windows'
-              shell: pwsh
-              run: winget install -e --id MillerPuckette.PureData --accept-source-agreements --accept-package-agreements
+              shell: bash
+              env:
+                  PD_VERSION: "0.57-0"
+                  PD_ARCHIVE_SHA256: "1c128583e9bb78c42c88af72e02951d3808af6598a0a68abf0eda61e8d2bc4a3"
+              run: |
+                  temp_dir="$(cygpath -m "${RUNNER_TEMP}")"
+                  pd_root="${temp_dir}/pd-${PD_VERSION}"
+                  archive="${pd_root}.msw.zip"
+
+                  # Schannel rejects the publisher's certificate chain. Verify the pinned archive before extracting it.
+                  curl --fail --silent --show-error --location --retry 3 --insecure \
+                      --output "${archive}" "https://msp.ucsd.edu/Software/pd-${PD_VERSION}.msw.zip"
+                  printf '%s *%s\n' "${PD_ARCHIVE_SHA256}" "${archive}" | sha256sum --check
+                  python -m zipfile -e "${archive}" "${temp_dir}"
+                  echo "SKBUILD_CMAKE_DEFINE=PD_SOURCES_PATH=${pd_root}/src;PDBINDIR=${pd_root}/bin" >> "${GITHUB_ENV}"
 
             - name: Install Pure Data and build tools
               if: runner.os == 'macOS'
@@ -166,14 +180,11 @@ jobs:
                       fi
                   done
 
-            - name: Install Pure Data and build tools
+            - name: Install Pure Data development headers and ccache
               if: runner.os == 'Linux'
               run: |
                   sudo apt-get update
-                  sudo apt-get install -y software-properties-common ccache
-                  sudo add-apt-repository ppa:pure-data/pure-data -y || true
-                  sudo apt-get update
-                  sudo apt-get install -y puredata
+                  sudo apt-get install -y ccache puredata-dev
 
             - name: Configure ccache
               if: runner.os != 'Windows'
