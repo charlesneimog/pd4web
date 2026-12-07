@@ -40,7 +40,7 @@ const TSLanguage *tree_sitter_c(void);
 // use minimal version 3.12 of python
 #define MIN_PYTHON_VERSION 12
 
-#define PDLUA_VERSION "fb1268c43ac59bf65c716ef79c205a38fa6b93fb"
+#define PDLUA_VERSION "33df920d07edff00c493086d37b51f861c751ec5"
 #define PDCMAKE_VERSION "v2.0.19"
 #define THORVG_VERSION "v1.1.1"
 #define PUREDATA_VERSION "0.56-5"
@@ -414,6 +414,7 @@ class Pd4Web {
     void createMainCmake(std::shared_ptr<Patch> &p);
     void createExternalsCppFile(std::shared_ptr<Patch> &p);
     void copySources(std::shared_ptr<Patch> &p);
+    void copyPdLua(const std::shared_ptr<Patch> &p);
     void copyLuaRequirements(std::shared_ptr<Patch> &p);
 
     void buildPatch(std::shared_ptr<Patch> &p);

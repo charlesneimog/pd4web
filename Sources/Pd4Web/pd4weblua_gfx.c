@@ -22,10 +22,7 @@
  *
  */
 
-/*
- * This file is copied to Pd4Web/Externals/pdlua, we also, for now, change the #include
- * <pdlua_gfx.h> to <pd4weblua_gfx.c> inside the Builder.py file
- */
+/* The compiler copies this renderer to Pd4Web/Externals/pdlua/pdlua_gfx.h. */
 
 #include <math.h>
 #include <string.h>
@@ -120,17 +117,32 @@ void pdlua_gfx_free(t_pdlua_gfx *gfx) {
 
 // ─────────────────────────────────────
 // Trigger repaint callback in lua script
-void pdlua_gfx_repaint(t_pdlua *o, int firsttime) {
+static void pdlua_gfx_repaint_layer(lua_State *L, t_pdlua *o, int firsttime, int layer) {
     o->gfx.first_draw = firsttime;
-    lua_getglobal(__L(), "pd");
-    lua_getfield(__L(), -1, "_repaint");
-    lua_pushlightuserdata(__L(), o);
+    lua_getglobal(L, "pd");
+    lua_getfield(L, -1, "_repaint");
+    lua_pushlightuserdata(L, o);
+    lua_pushinteger(L, layer);
 
-    if (lua_pcall(__L(), 1, 0, 0)) {
-        mylua_error(__L(), o, "repaint");
+    if (lua_pcall(L, 2, 0, 0)) {
+        mylua_error(L, o, "repaint");
     }
-    lua_pop(__L(), 1); /* pop the global "pd" */
+    lua_pop(L, 1); /* pop the global "pd" */
     o->gfx.first_draw = 0;
+}
+
+void pdlua_gfx_repaint(t_pdlua *o, int firsttime) {
+    pdlua_gfx_repaint_layer(__L(), o, firsttime, 0);
+}
+
+static int pdlua_gfx_queue_repaint(lua_State *L) {
+    if (lua_islightuserdata(L, 1)) {
+        t_pdlua *o = lua_touserdata(L, 1);
+        int layer = luaL_optinteger(L, 2, 0);
+        // The browser renderer consumes paint commands through its own queue.
+        pdlua_gfx_repaint_layer(L, o, 0, layer);
+    }
+    return 0;
 }
 
 // ─────────────────────────────────────
@@ -232,6 +244,11 @@ int pdlua_gfx_setup(lua_State *L) {
 
     luaL_newlib(L, gfx_lib);
     lua_setglobal(L, "_gfx_internal");
+
+    lua_getglobal(L, "pd");
+    lua_pushcfunction(L, pdlua_gfx_queue_repaint);
+    lua_setfield(L, -2, "_queue_repaint");
+    lua_pop(L, 1);
 
     return 1;
 }
@@ -386,7 +403,9 @@ static int start_paint(lua_State *L) {
         return 1;
     }
 
-    gfx->num_layers = layer + 1;
+    if (layer == gfx->num_layers) {
+        gfx->num_layers++;
+    }
 
     gfx->first_draw = 0;
 

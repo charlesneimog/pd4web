@@ -1,8 +1,10 @@
 #include "pd4web_compiler.hpp"
 
+#include <algorithm>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <thread>
-#include <fstream>
 
 #define BOOST_PROCESS_VERSION 2
 #include <boost/process.hpp>
@@ -86,30 +88,6 @@ void Pd4Web::copySources(std::shared_ptr<Patch> &p) {
     fs::copy(p->Pd4WebFiles / "Libraries" / "thorvg.cmake",
              p->OutputFolder / "Pd4Web" / "thorvg.cmake", fs::copy_options::skip_existing);
 
-    // Pd Lua
-    if (p->PdLua) {
-        if (!fs::exists(p->OutputFolder / "Pd4Web" / "Externals" / "pdlua")) {
-            fs::copy(p->Pd4WebRoot / "pdlua", p->OutputFolder / "Pd4Web" / "Externals" / "pdlua",
-                     fs::copy_options::recursive);
-        }
-
-        print("Replacig lua sources from pdlua to pd4web", Pd4WebLogLevel::PD4WEB_LOG2, 2);
-
-        fs::copy(p->Pd4WebFiles / "pd4weblua.c",
-                 p->OutputFolder / "Pd4Web" / "Externals" / "pdlua" / "pdlua.c",
-                 fs::copy_options::skip_existing);
-        fs::copy(p->Pd4WebFiles / "pd4weblua.h",
-                 p->OutputFolder / "Pd4Web" / "Externals" / "pdlua" / "pdlua.h",
-                 fs::copy_options::skip_existing);
-        fs::copy(p->Pd4WebFiles / "pd4weblua_gfx.c",
-                 p->OutputFolder / "Pd4Web" / "Externals" / "pdlua" / "pdlua_gfx.h",
-                 fs::copy_options::skip_existing);
-
-        fs::copy(p->Pd4WebFiles / "InterRegular.ttf",
-                 p->OutputFolder / "Pd4Web" / "Externals" / "pdlua" / "InterRegular.ttf",
-                 fs::copy_options::skip_existing);
-    }
-
     const fs::path rootIndex = p->OutputFolder / "index.html";
     if (!fs::exists(rootIndex)) {
         writeFile(rootIndex.string(),
@@ -136,8 +114,54 @@ void Pd4Web::copySources(std::shared_ptr<Patch> &p) {
 }
 
 // ──────────────────────────────────────────
+void Pd4Web::copyPdLua(const std::shared_ptr<Patch> &p) {
+    PD4WEB_LOGGER();
+    print("Copying Pd-Lua sources", Pd4WebLogLevel::PD4WEB_LOG2, 2);
+
+    const fs::path upstream = p->Pd4WebRoot / "pdlua";
+    const fs::path externals = p->OutputFolder / "Pd4Web" / "Externals";
+    const fs::path destination = externals / "pdlua";
+    const fs::path lua = fs::path("luas") / "lua";
+    const fs::path pdx = fs::path("pdlua") / "tutorial" / "examples" / "pdx.lua";
+    fs::create_directories(destination / lua);
+    fs::create_directories(destination / pdx.parent_path());
+
+    // Refresh generated Pd-Lua files, preserving timestamps for incremental builds.
+    auto copyIfDifferent = [](const fs::path &source, const fs::path &target) {
+        {
+            std::ifstream input(source, std::ios::binary);
+            std::ifstream existing(target, std::ios::binary);
+            if (input && existing &&
+                std::equal(std::istreambuf_iterator<char>(input), {},
+                           std::istreambuf_iterator<char>(existing), {})) {
+                return;
+            }
+        }
+        fs::copy_file(source, target, fs::copy_options::overwrite_existing);
+    };
+
+    for (const auto &entry : fs::directory_iterator(upstream / lua)) {
+        const auto &source = entry.path();
+        if (source.extension() == ".c" || source.extension() == ".h") {
+            copyIfDifferent(source, destination / lua / source.filename());
+        }
+    }
+
+    copyIfDifferent(upstream / "pd.lua", destination / "pd.lua");
+    copyIfDifferent(upstream / pdx, destination / pdx);
+    copyIfDifferent(p->Pd4WebFiles / "pd4weblua.c", destination / "pdlua.c");
+    copyIfDifferent(p->Pd4WebFiles / "pd4weblua.h", destination / "pdlua.h");
+    copyIfDifferent(p->Pd4WebFiles / "pd4weblua_gfx.c", destination / "pdlua_gfx.h");
+    copyIfDifferent(p->Pd4WebFiles / "InterRegular.ttf", destination / "InterRegular.ttf");
+    copyIfDifferent(p->Pd4WebFiles / "Libraries" / "pdlua.cmake", externals / "pdlua.cmake");
+}
+
+// ──────────────────────────────────────────
 void Pd4Web::copyCmakeLibFiles(std::shared_ptr<Patch> &p, std::string LibName) {
     PD4WEB_LOGGER();
+    if (LibName == "pdlua") {
+        return;
+    }
     for (Library Lib : m_Libraries) {
         fs::path cmakeFile = p->OutputFolder / "Pd4Web" / "Externals" / (LibName + ".cmake");
         if (Lib.Name == LibName && !fs::exists(cmakeFile)) {
@@ -174,11 +198,6 @@ void Pd4Web::copyCmakeLibFiles(std::shared_ptr<Patch> &p, std::string LibName) {
         }
     }
 
-    if (p->PdLua) {
-        fs::copy(p->Pd4WebFiles / "Libraries" / "pdlua.cmake",
-                 p->OutputFolder / "Pd4Web" / "Externals" / "pdlua.cmake",
-                 fs::copy_options::skip_existing);
-    }
 }
 
 // ─────────────────────────────────────
@@ -200,7 +219,7 @@ void Pd4Web::createMainCmake(std::shared_ptr<Patch> &p) {
     }
 
     if (p->PdLua) {
-        copyCmakeLibFiles(p, "pdlua");
+        copyPdLua(p);
     }
 
     std::string cmakeTemplate =
@@ -239,7 +258,7 @@ void Pd4Web::createMainCmake(std::shared_ptr<Patch> &p) {
 
     for (std::string &Lib : p->DeclaredPaths) {
         for (Library supportedLib : m_Libraries) {
-            if (supportedLib.Name == Lib &&
+            if (Lib != "pdlua" && supportedLib.Name == Lib &&
                 std::find(AddedLibs.begin(), AddedLibs.end(), Lib) == AddedLibs.end()) {
                 AddedLibs.push_back(Lib);
                 LibrariesInclude +=

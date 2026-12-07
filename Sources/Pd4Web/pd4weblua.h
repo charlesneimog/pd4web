@@ -17,6 +17,7 @@
 
 #include "m_pd.h"
 #include <stdint.h>
+#include <lua.h>
 
 typedef enum { SCALE, TRANSLATE } transform_type;
 
@@ -77,5 +78,5 @@ typedef struct pdlua {
     t_signal **sp;            // Array of signal pointers for multichannel audio.
 } t_pdlua;
 
-lua_State *__L();
+lua_State *__L(void);
 void pdlua_gfx_process_recovery(void);

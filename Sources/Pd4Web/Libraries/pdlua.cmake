@@ -1,14 +1,16 @@
 cmake_minimum_required(VERSION 3.25)
 project(pdlua)
-set(LIB_DIR ${PD4WEB_EXTERNAL_DIR}/${PROJECT_NAME})
+set(LIB_DIR "${PD4WEB_EXTERNAL_DIR}/${PROJECT_NAME}")
+set(LUA_DIR "${LIB_DIR}/luas/lua")
 
-add_subdirectory(${LIB_DIR} EXCLUDE_FROM_ALL)
+# Use the bundled Lua interpreter for WebAssembly.
+pd_add_external(lua "${LIB_DIR}/pdlua.c;${LUA_DIR}/onelua.c")
 add_library(pdlua ALIAS lua)
+target_include_directories(lua PRIVATE "${LIB_DIR}" "${LUA_DIR}")
+target_compile_definitions(lua PRIVATE MAKE_LIB LUA_USE_LINUX PD_MULTICHANNEL=1)
 
-target_compile_definitions(lua PRIVATE PD_MULTICHANNEL=1)
-
-# builder.cpp (from pd4web) copy this file for the root
-set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} --preload-file \"${LIB_DIR}/pd.lua@/pd.lua\"")
-set(CMAKE_EXE_LINKER_FLAGS
-    "${CMAKE_EXE_LINKER_FLAGS} --preload-file \"${LIB_DIR}/pdlua/tutorial/examples/pdx.lua@/pdx.lua\"")
-set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} --preload-file \"${LIB_DIR}/InterRegular.ttf@/InterRegular.ttf\"")
+foreach(asset IN ITEMS pd.lua pdlua/tutorial/examples/pdx.lua InterRegular.ttf)
+    get_filename_component(asset_name "${asset}" NAME)
+    target_link_options(pd4web PRIVATE "--preload-file=${LIB_DIR}/${asset}@/${asset_name}")
+    set_property(TARGET pd4web APPEND PROPERTY LINK_DEPENDS "${LIB_DIR}/${asset}")
+endforeach()

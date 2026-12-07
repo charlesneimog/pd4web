@@ -88,7 +88,7 @@ typedef struct _lua_Instance {
 
 lua_Instance* lua_threads = NULL;
 
-lua_State* __L()
+lua_State* __L(void)
 {
     lua_Instance* iter = lua_threads;
     while(iter)
@@ -130,7 +130,7 @@ void initialise_lua_state()
 
 static lua_State* __lua_state = NULL;
 
-lua_State* __L()
+lua_State* __L(void)
 {
     return __lua_state;
 }
@@ -335,6 +335,51 @@ static void pdlua_setrequirepath (lua_State *L, const char *path);
 static void pdlua_clearrequirepath (lua_State *L);
 /** Run a Lua script using Pd's path. */
 static int pdlua_dofile (lua_State *L);
+static int pdlua_push_color(lua_State *L, unsigned int rgb)
+{
+    lua_createtable(L, 3, 0);
+    lua_pushinteger(L, (rgb >> 16) & 0xff);
+    lua_rawseti(L, -2, 1);
+    lua_pushinteger(L, (rgb >> 8) & 0xff);
+    lua_rawseti(L, -2, 2);
+    lua_pushinteger(L, rgb & 0xff);
+    lua_rawseti(L, -2, 3);
+    return 1;
+}
+
+static int pdlua_bg_color(lua_State *L)
+{
+    return pdlua_push_color(L, THISGUI->i_backgroundcolor);
+}
+
+static int pdlua_fg_color(lua_State *L)
+{
+    return pdlua_push_color(L, THISGUI->i_foregroundcolor);
+}
+
+static int pdlua_sel_color(lua_State *L)
+{
+    return pdlua_push_color(L, THISGUI->i_selectcolor);
+}
+
+static int pdlua_gop_color(lua_State *L)
+{
+    return pdlua_push_color(L, THISGUI->i_gopcolor);
+}
+
+static int pdlua_flavor(lua_State *L)
+{
+    lua_pushliteral(L, "pure-data");
+    return 1;
+}
+
+static int pdlua_setpropertiesfn(lua_State *L)
+{
+    // Allow scripts with desktop property dialogs to initialize in the browser.
+    (void)L;
+    return 0;
+}
+
 /** Initialize the pd API for Lua. */
 static void pdlua_init (lua_State *L);
 /** Pd loader hook for loading and executing Lua scripts. */
@@ -2847,6 +2892,18 @@ static void pdlua_init(lua_State *L)
     lua_pushstring(L, "_set_args");
     lua_pushcfunction(L, pdlua_set_arguments);
     lua_settable(L, -3);
+    lua_pushcfunction(L, pdlua_bg_color);
+    lua_setfield(L, -2, "bg_color");
+    lua_pushcfunction(L, pdlua_fg_color);
+    lua_setfield(L, -2, "fg_color");
+    lua_pushcfunction(L, pdlua_sel_color);
+    lua_setfield(L, -2, "sel_color");
+    lua_pushcfunction(L, pdlua_gop_color);
+    lua_setfield(L, -2, "gop_color");
+    lua_pushcfunction(L, pdlua_flavor);
+    lua_setfield(L, -2, "flavor");
+    lua_pushcfunction(L, pdlua_setpropertiesfn);
+    lua_setfield(L, -2, "_set_propertiesfn");
     lua_pushstring(L, "_canvas_realizedollar");
     lua_pushcfunction(L, pdlua_canvas_realizedollar);
     lua_settable(L, -3);
@@ -2911,6 +2968,33 @@ static int pdlua_loader_fromfd
     class_set_extern_dir(&s_);
     PDLUA_DEBUG("pdlua_loader: end. stack top %d", lua_gettop(__L()));
     return 1;
+}
+
+static int pdlua_class_loaded(const char *name)
+{
+    lua_State *L = __L();
+    if (!L) return 0;
+
+    int top = lua_gettop(L);
+    int loaded = 0;
+    lua_getglobal(L, "pd");
+    if (lua_istable(L, -1)) {
+        lua_getfield(L, -1, "_resolve_classname");
+        if (lua_isfunction(L, -1)) {
+            lua_pushstring(L, name);
+            loaded = lua_pcall(L, 1, 1, 0) == 0 && lua_isstring(L, -1);
+        }
+    }
+    lua_settop(L, top);
+    return loaded;
+}
+
+static void pdlua_addcreator(const char *name)
+{
+    t_symbol *symbol = gensym(name);
+    if (!zgetfn(&pd_objectmaker, symbol)) {
+        class_addcreator((t_newmethod)pdlua_new, symbol, A_GIMME, 0);
+    }
 }
 
 static int pdlua_loader_wrappath
@@ -2981,21 +3065,27 @@ static int pdlua_loader_pathwise
     const char          *classname;
     int                 fd;
 
-    if(!path)
-    {
-      /* we already tried all paths, so skip this */
-      return 0;
-    }
     if ((classname = strrchr(objectname, '/')))
         classname++;
     else classname = objectname;
+
+    if (!path) {
+        // The Pd search is exhausted. Reuse an already-loaded basename class.
+        if (classname != objectname && pdlua_class_loaded(classname)) {
+            pdlua_addcreator(objectname);
+            return 1;
+        }
+        return 0;
+    }
+
     /* ag: Try loading <path>/<classname>.pd_lua (experimental).
        sys_trytoopenone will correctly find the file in a subdirectory if a
        path is given, and it will then return that subdir in dirbuf. */
-    if ((fd = trytoopenone(path, objectname, ".pd_lua",
-        dirbuf, &ptr, MAXPDSTRING, 1)) >= 0)
-        if(pdlua_loader_wrappath(fd, objectname, dirbuf))
-            return 1;
+    fd = trytoopenone(path, objectname, ".pd_lua", dirbuf, &ptr, MAXPDSTRING, 1);
+    if (fd >= 0 && pdlua_loader_wrappath(fd, objectname, dirbuf)) {
+        pdlua_addcreator(objectname);
+        return 1;
+    }
 
     /* next try (objectname)/(classname).(sys_dllextent) ... */
     strncpy(filename, objectname, MAXPDSTRING);
@@ -3003,10 +3093,11 @@ static int pdlua_loader_pathwise
     strcat(filename, "/");
     strncat(filename, classname, MAXPDSTRING-strlen(filename));
     filename[MAXPDSTRING-1] = 0;
-    if ((fd = trytoopenone(path, filename, ".pd_lua",
-        dirbuf, &ptr, MAXPDSTRING, 1)) >= 0)
-        if(pdlua_loader_wrappath(fd, objectname, dirbuf))
-            return 1;
+    fd = trytoopenone(path, filename, ".pd_lua", dirbuf, &ptr, MAXPDSTRING, 1);
+    if (fd >= 0 && pdlua_loader_wrappath(fd, objectname, dirbuf)) {
+        pdlua_addcreator(objectname);
+        return 1;
+    }
     return 0;
 }
 
