@@ -1,5 +1,7 @@
 #include "pd4web_compiler.hpp"
 
+#include <stdexcept>
+
 Pd4Web::Pd4Web(const fs::path &pathHome) {
     m_Init = false;
     m_Error = false;
@@ -15,55 +17,65 @@ Pd4Web::Pd4Web(const fs::path &pathHome) {
 }
 
 // ─────────────────────────────────────
-void Pd4Web::checkVersion(std::string certPath) {
-    httplib::SSLClient cli("api.github.com", 443);
-
-    cli.set_follow_location(true);
-    cli.set_connection_timeout(10);
-    cli.set_read_timeout(10);
-
-    cli.set_ca_cert_path(certPath);
-
-    httplib::Headers headers{
-        {"User-Agent", "pd4web"},
-        {"Accept", "application/vnd.github+json"},
-        {"X-GitHub-Api-Version", "2026-03-10"},
-    };
-
-    auto res = cli.Get("/repos/charlesneimog/pd4web/releases/latest", headers);
-
-    if (!res) {
-        printf("Failed to connect to GitHub: %s\n", httplib::to_string(res.error()).c_str());
-        return;
+#if !defined(__APPLE__)
+std::pair<int, std::string> Pd4Web::fetchLatestRelease(const char *host, const char *path,
+                                                       const httplib::Headers &headers) {
+    httplib::SSLClient client(host, 443);
+    if (!client.is_valid()) {
+        throw std::runtime_error("Could not create the GitHub TLS client");
     }
 
-    if (res->status != httplib::StatusCode::OK_200) {
-        printf("GitHub returned HTTP %d\nBody: %s\n", res->status, res->body.c_str());
-        return;
-    }
+    client.set_follow_location(true);
+    client.set_connection_timeout(10);
+    client.set_read_timeout(10);
+    client.set_ca_cert_path(getCertFile());
 
+    auto response = client.Get(path, headers);
+    if (!response) {
+        throw std::runtime_error(httplib::to_string(response.error()));
+    }
+    return {response->status, std::move(response->body)};
+}
+#endif
+
+// ─────────────────────────────────────
+void Pd4Web::checkVersion() {
     try {
-        const auto json = nlohmann::json::parse(res->body);
-
-        if (!json.contains("tag_name") || !json["tag_name"].is_string()) {
-            printf("GitHub response has no valid tag_name\n");
+        const httplib::Headers headers{
+            {"User-Agent", "pd4web"},
+            {"Accept", "application/vnd.github+json"},
+            {"X-GitHub-Api-Version", "2026-03-10"},
+        };
+        const auto [status, body] = fetchLatestRelease(
+            "api.github.com", "/repos/charlesneimog/pd4web/releases/latest", headers);
+        if (status != httplib::StatusCode::OK_200) {
+            print("GitHub returned HTTP " + std::to_string(status) + " during the version check",
+                  Pd4WebLogLevel::PD4WEB_WARNING);
             return;
         }
 
-        const auto tag = json["tag_name"].get<std::string>();
+        const auto release = json::parse(body);
+        const auto tag = release.find("tag_name");
+        if (tag == release.end() || !tag->is_string()) {
+            print("GitHub returned no release tag during the version check",
+                  Pd4WebLogLevel::PD4WEB_WARNING);
+            return;
+        }
+
         const std::string currentVersion = "v" + std::to_string(PD4WEB_VERSION_MAJOR) + "." +
                                            std::to_string(PD4WEB_VERSION_MINOR) + "." +
                                            PD4WEB_VERSION_PATCH;
-
-        if (tag == currentVersion) {
-            print(std::string("Pd4Web is up to date (") + currentVersion.c_str() + ")");
+        const auto &latestVersion = tag->get_ref<const std::string &>();
+        if (latestVersion == currentVersion) {
+            print("Pd4Web is up to date (" + currentVersion + ")");
         } else {
-            print("Current: " + currentVersion, Pd4WebLogLevel::PD4WEB_WARNING);
-            print("Latest : " + tag, Pd4WebLogLevel::PD4WEB_WARNING);
+            print("Installed Pd4Web version is " + currentVersion + ". Latest release is " +
+                      latestVersion,
+                  Pd4WebLogLevel::PD4WEB_WARNING);
         }
-
-    } catch (const nlohmann::json::exception &error) {
-        printf("Failed to parse GitHub response: %s\n", error.what());
+    } catch (const std::exception &error) {
+        print(std::string("Could not check for a Pd4Web update (") + error.what() + ")",
+              Pd4WebLogLevel::PD4WEB_WARNING);
     }
 }
 
@@ -158,8 +170,7 @@ bool Pd4Web::init() {
         return false;
     }
 
-    std::string certPath = getCertFile();
-    checkVersion(certPath);
+    checkVersion();
 
     // TODO: in here, I must read the versions from the version.yaml
 

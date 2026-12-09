@@ -81,8 +81,6 @@ cpmaddpackage("gh:fktn-k/fkYAML#v0.4.2")
 
 # libgit
 set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
-set(OPENSSL_USE_STATIC_LIBS TRUE)
-set(OPENSSL_MSVC_STATIC_RT TRUE)
 
 # SecureTransport reads certificates from the macOS system trust store. Keep OpenSSL on Linux and Windows, where it is
 # already used by released builds.
@@ -103,16 +101,18 @@ set(USE_SHA1
     CACHE STRING "" FORCE)
 set(BUILD_SHARED_LIBS OFF)
 
-cpmaddpackage(
-    URI
-    "gh:jimmy-park/openssl-cmake#3.6.0"
-    OPTIONS
-    "OPENSSL_USE_STATIC_LIBS ON"
-    "BUILD_SHARED_LIBS OFF"
-    "BUILD_EXAMPLES OFF"
-    "BUILD_TESTING OFF"
-    "CMAKE_OSX_DEPLOYMENT_TARGET=10.15"
-    "CMAKE_OSX_ARCHITECTURES=x86_64;arm64")
+if(PD4WEB_LIBGIT2_HTTPS_BACKEND STREQUAL "OpenSSL")
+    set(OPENSSL_USE_STATIC_LIBS TRUE)
+    set(OPENSSL_MSVC_STATIC_RT TRUE)
+    cpmaddpackage(
+        URI
+        "gh:jimmy-park/openssl-cmake#3.6.0"
+        OPTIONS
+        "OPENSSL_USE_STATIC_LIBS ON"
+        "BUILD_SHARED_LIBS OFF"
+        "BUILD_EXAMPLES OFF"
+        "BUILD_TESTING OFF")
+endif()
 
 cpmaddpackage(
     NAME
@@ -159,9 +159,13 @@ if(PD4WEB_LIBGIT2_HTTPS_BACKEND STREQUAL "OpenSSL")
     endforeach()
 endif()
 
-# cpp-httplib must be configured after OpenSSL::SSL and OpenSSL::Crypto are available. Otherwise its optional OpenSSL
-# probe silently disables SSLClient.
-set(HTTPLIB_REQUIRE_OPENSSL ON)
+# On macOS, cpp-httplib serves local HTTP and URLSession checks for updates over HTTPS.
+if(APPLE)
+    set(HTTPLIB_REQUIRE_OPENSSL OFF)
+    set(HTTPLIB_USE_OPENSSL_IF_AVAILABLE OFF)
+else()
+    set(HTTPLIB_REQUIRE_OPENSSL ON)
+endif()
 cpmaddpackage("gh:yhirose/cpp-httplib#v0.26.0")
 
 # https://github.com/nabijaczleweli/whereami-cpp.git
@@ -234,9 +238,7 @@ target_include_directories(pd4web_compiler PUBLIC ${CMAKE_BINARY_DIR} "${tree-si
 target_compile_definitions(pd4web_compiler PRIVATE BOOST_ALL_NO_LIB)
 target_link_libraries(
     pd4web_compiler
-    PUBLIC OpenSSL::SSL
-           OpenSSL::Crypto
-           httplib
+    PUBLIC httplib
            tree-sitter
            tree-sitter-cpp
            tree-sitter-c
@@ -256,7 +258,15 @@ if(MSVC)
 endif()
 
 if(APPLE)
-    target_link_libraries(pd4web_compiler PUBLIC "-framework CoreFoundation" "-framework CFNetwork")
+    target_sources(pd4web_compiler PRIVATE version_macos.mm)
+    set_target_properties(pd4web_compiler PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED ON)
+    target_compile_options(pd4web_compiler PRIVATE "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")
+    target_link_libraries(
+        pd4web_compiler
+        PUBLIC "-framework CoreFoundation" "-framework CFNetwork"
+        PRIVATE "-framework Foundation")
+else()
+    target_link_libraries(pd4web_compiler PUBLIC OpenSSL::SSL OpenSSL::Crypto)
 endif()
 
 # ╭──────────────────────────────────────╮

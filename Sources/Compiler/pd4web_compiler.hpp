@@ -12,6 +12,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include <sys/stat.h>
@@ -259,7 +260,6 @@ class Pd4Web {
     }
 
     void serverPatch(bool toggle, bool detached, fs::path folderToServer);
-    void checkVersion(std::string certPath);
     bool checkPythonVersion();
 
     // Variables
@@ -335,6 +335,9 @@ class Pd4Web {
 
   private:
     void validateArgs();
+    void checkVersion();
+    std::pair<int, std::string> fetchLatestRelease(const char *host, const char *path,
+                                                   const httplib::Headers &headers);
 
     // Paths
     bool initPaths();

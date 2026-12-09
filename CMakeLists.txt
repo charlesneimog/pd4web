@@ -29,6 +29,7 @@ elseif(WIN32)
     endif()
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15")
+    enable_language(OBJCXX)
     find_program(GIT_EXECUTABLE git)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
 
